@@ -21,12 +21,14 @@ jobs:
       - uses: sightport/sightport-action@v1
         with:
           sarif-file: sightport.sarif   # optional
-      - uses: github/codeql-action/upload-sarif@v3   # optional: Security > Code scanning
+      - uses: github/codeql-action/upload-sarif@v4   # optional: Security > Code scanning
         if: always()
         with:
           sarif_file: sightport.sarif
           category: sightport
 ```
+
+The SARIF upload works on public repositories. On a private repository, code scanning needs [GitHub Code Security](https://docs.github.com/en/code-security) enabled (otherwise `upload-sarif` fails with "Advanced Security must be enabled"), and the job also needs `actions: read`. Without it, leave out `sarif-file` and the upload step: the annotations on the diff still work.
 
 ## Inputs
 
