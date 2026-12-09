@@ -1,0 +1,61 @@
+name: Sightport
+description: See which instruction files your AI coding agents load, and catch the ones they silently ignore.
+author: Sightport
+branding:
+  icon: eye
+  color: purple
+
+inputs:
+  path:
+    description: Directory you would start the agents from, relative to the repository root.
+    default: .
+  agents:
+    description: Comma-separated agents to check (claude, codex, copilot, gemini, cursor, or exact ids). Defaults to .sightport.json, else all.
+    default: ''
+  fail-on:
+    description: Fail the step on a finding this severe or worse (error, warning, info, none). Defaults to .sightport.json, else error.
+    default: ''
+  sarif-file:
+    description: Also write SARIF to this file, for github/codeql-action/upload-sarif. Empty to skip.
+    default: ''
+  version:
+    description: '@sightport/cli version to run.'
+    default: latest
+  cli:
+    description: Path to a built cli.js to run instead of downloading the CLI (for testing).
+    default: ''
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF file, when sarif-file was set.
+    value: ${{ steps.lint.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - id: lint
+      shell: bash
+      # Inputs go through the environment, never into the script text.
+      env:
+        SP_PATH: ${{ inputs.path }}
+        SP_AGENTS: ${{ inputs.agents }}
+        SP_FAIL_ON: ${{ inputs.fail-on }}
+        SP_SARIF: ${{ inputs.sarif-file }}
+        SP_VERSION: ${{ inputs.version }}
+        SP_CLI: ${{ inputs.cli }}
+      run: |
+        set -uo pipefail
+        if [ -n "$SP_CLI" ]; then
+          sp() { node "$SP_CLI" "$@"; }
+        else
+          sp() { npx --yes "@sightport/cli@${SP_VERSION}" "$@"; }
+        fi
+        args=(lint "$SP_PATH" --no-user)
+        [ -n "$SP_AGENTS" ] && args+=(--agent "$SP_AGENTS")
+        [ -n "$SP_FAIL_ON" ] && args+=(--fail-on "$SP_FAIL_ON")
+        if [ -n "$SP_SARIF" ]; then
+          sp "${args[@]}" --format sarif --fail-on none > "$SP_SARIF" || exit 2
+          echo "sarif-file=$SP_SARIF" >> "$GITHUB_OUTPUT"
+        fi
+        # Annotations in the log and on the PR diff; the exit code decides the step.
+        sp "${args[@]}" --format github

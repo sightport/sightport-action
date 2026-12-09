@@ -1,0 +1,54 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is @sightport/cli on npm yet?
+        id: npm
+        run: |
+          if v=$(npm view @sightport/cli version 2>/dev/null) && [ -n "$v" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"; echo "Testing against @sightport/cli $v"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::@sightport/cli is not on npm yet, skipping the end-to-end test"
+          fi
+
+      - name: Clean project passes
+        if: steps.npm.outputs.published == 'true'
+        uses: ./
+        with:
+          path: test/clean
+          agents: claude
+          fail-on: warning
+
+      - name: Broken project, writing SARIF
+        if: steps.npm.outputs.published == 'true'
+        id: broken
+        continue-on-error: true
+        uses: ./
+        with:
+          path: test/broken
+          agents: claude
+          fail-on: warning
+          sarif-file: broken.sarif
+
+      - name: Broken project failed and SARIF has the finding
+        if: steps.npm.outputs.published == 'true'
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
+          SARIF: ${{ steps.broken.outputs.sarif-file }}
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "expected the broken project to fail the step, got $OUTCOME"; exit 1; }
+          [ "$SARIF" = broken.sarif ] || { echo "sarif-file output was '$SARIF'"; exit 1; }
+          grep -q '"claude/import-missing"' broken.sarif || { echo "claude/import-missing not in SARIF"; cat broken.sarif; exit 1; }
