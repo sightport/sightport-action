@@ -24,11 +24,17 @@ jobs:
             echo "::notice::@sightport/cli is not on npm yet, skipping the end-to-end test"
           fi
 
+      # Lint the fixtures from outside this repo, so the repo's own CLAUDE.md, AGENTS.md
+      # and .claude/settings.json don't count as part of each test project.
+      - name: Copy test projects outside the repository
+        if: steps.npm.outputs.published == 'true'
+        run: cp -R test "$RUNNER_TEMP/sightport-test"
+
       - name: Clean project passes
         if: steps.npm.outputs.published == 'true'
         uses: ./
         with:
-          path: test/clean
+          path: ${{ runner.temp }}/sightport-test/clean
           agents: claude
           fail-on: warning
 
@@ -38,7 +44,7 @@ jobs:
         continue-on-error: true
         uses: ./
         with:
-          path: test/broken
+          path: ${{ runner.temp }}/sightport-test/broken
           agents: claude
           fail-on: warning
           sarif-file: broken.sarif
