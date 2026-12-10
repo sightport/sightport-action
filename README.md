@@ -17,7 +17,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: sightport/sightport-action@v1
         with:
           sarif-file: sightport.sarif   # optional
@@ -40,8 +40,8 @@ The SARIF upload works on public repositories. On a private repository, code sca
 | `sarif-file` | (none) | Also write SARIF to this file |
 | `version` | `latest` | `@sightport/cli` version to run. Pin it for reproducible builds. |
 
-User-level files (`~/.claude` and similar) are always ignored in CI. Choose agents and suppress rules with a `.sightport.json` at the repository root; see the [docs](https://sightport.dev).
+User-level files (`~/.claude` and similar) are always ignored in CI. Choose agents and suppress rules with a `.sightport.json` at the repository root; see the [docs](https://sightport.dev/docs).
 
 ## How it works
 
-The action is a small shell wrapper. It runs `npx @sightport/cli` (needs Node, which GitHub-hosted runners have), so the Sightport CLI itself is downloaded from npm at run time. The CLI is free to use but not open source; see its licence on npm.
+The action is a small shell wrapper. It runs `npx @sightport/cli` (needs Node.js 22 or later, which GitHub-hosted runners have; on a self-hosted runner, add `actions/setup-node` first), so the Sightport CLI itself is downloaded from npm at run time. The CLI is free to use but not open source; see its licence on npm.
