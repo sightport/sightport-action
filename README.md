@@ -35,7 +35,7 @@ The SARIF upload works on public repositories. On a private repository, code sca
 | Input | Default | |
 |---|---|---|
 | `path` | `.` | Folder the agents are started from. For monorepos where people start agents in subfolders, run the action once per folder. |
-| `agents` | from `.sightport.json`, else all | `claude, codex, copilot, gemini, cursor` or exact agent ids |
+| `agents` | from `.sightport.json`, else all | `claude, codex, copilot, gemini, antigravity, cursor` or exact agent ids |
 | `fail-on` | from `.sightport.json`, else `error` | `error`, `warning`, `info`, `none` |
 | `sarif-file` | (none) | Also write SARIF to this file |
 | `version` | `latest` | `@sightport/cli` version to run. Pin it for reproducible builds. |

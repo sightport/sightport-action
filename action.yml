@@ -10,7 +10,7 @@ inputs:
     description: Directory you would start the agents from, relative to the repository root.
     default: .
   agents:
-    description: Comma-separated agents to check (claude, codex, copilot, gemini, cursor, or exact ids). Defaults to .sightport.json, else all.
+    description: Comma-separated agents to check (claude, codex, copilot, gemini, antigravity, cursor, or exact ids). Defaults to .sightport.json, else all.
     default: ''
   fail-on:
     description: Fail the step on a finding this severe or worse (error, warning, info, none). Defaults to .sightport.json, else error.
