@@ -18,6 +18,18 @@ inputs:
   sarif-file:
     description: Also write SARIF to this file, for github/codeql-action/upload-sarif. Empty to skip.
     default: ''
+  pr-check:
+    description: On pull requests, compare what each agent loads before and after the PR and post it as a comment (needs pull-requests write). The full comment needs a Sightport Team licence key; without one it is a one-line summary.
+    default: 'false'
+  license-key:
+    description: Sightport licence key for the PR check. Pass it from a secret, e.g. secrets.SIGHTPORT_LICENSE.
+    default: ''
+  pr-check-fail-on:
+    description: Fail the job when the PR check finds a change this severe or worse (error, warning, info, none). Needs a licence key.
+    default: none
+  github-token:
+    description: Token used to post the PR comment.
+    default: ${{ github.token }}
   version:
     description: '@sightport/cli version to run.'
     default: latest
@@ -29,10 +41,69 @@ outputs:
   sarif-file:
     description: Path of the SARIF file, when sarif-file was set.
     value: ${{ steps.lint.outputs.sarif-file }}
+  pr-check-file:
+    description: Path of the PR check comment (Markdown), when pr-check ran.
+    value: ${{ steps.pr.outputs.file }}
 
 runs:
   using: composite
   steps:
+    # Runs first and never fails here, so lint still runs; the last step applies its result.
+    - id: pr
+      if: inputs.pr-check == 'true' && github.event.pull_request.base.sha != ''
+      shell: bash
+      env:
+        SP_PATH: ${{ inputs.path }}
+        SP_AGENTS: ${{ inputs.agents }}
+        SP_FAIL_ON: ${{ inputs.pr-check-fail-on }}
+        SP_VERSION: ${{ inputs.version }}
+        SP_CLI: ${{ inputs.cli }}
+        SIGHTPORT_LICENSE: ${{ inputs.license-key }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        EVENT_SHA: ${{ github.sha }}
+      run: |
+        # Never fail here (GitHub runs this with bash -e): the last step applies the exit code.
+        set +e -uo pipefail
+        if [ -n "$SP_CLI" ]; then
+          sp() { node "$SP_CLI" "$@"; }
+        else
+          sp() { npx --yes "@sightport/cli@${SP_VERSION}" "$@"; }
+        fi
+        # actions/checkout fetches one commit; the base needs to be here too.
+        git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --quiet --depth=1 origin "$BASE_SHA" || {
+          echo "::warning::Sightport PR check: couldn't fetch the base commit $BASE_SHA"; echo "code=0" >> "$GITHUB_OUTPUT"; exit 0; }
+        args=(diff "$SP_PATH" --base "$BASE_SHA" --no-user --format markdown --fail-on "$SP_FAIL_ON")
+        # On pull_request events the checkout is the merge commit, whose first parent is the base:
+        # comparing with the base itself is exactly what merging would change.
+        [ "$(git rev-parse HEAD)" = "$EVENT_SHA" ] && args+=(--no-merge-base)
+        [ -n "$SP_AGENTS" ] && args+=(--agent "$SP_AGENTS")
+        file="$RUNNER_TEMP/sightport-pr-check.md"
+        sp "${args[@]}" > "$file"
+        code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        if [ ! -s "$file" ]; then
+          echo "::warning::Sightport PR check produced no comment (exit $code)"; exit 0
+        fi
+        echo "file=$file" >> "$GITHUB_OUTPUT"
+        cat "$file" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+          echo "::notice::Pull requests from forks get a read-only token, so the Sightport PR check is in the job summary only."
+          exit 0
+        fi
+        # Update our earlier comment rather than adding a new one on every push.
+        marker='<!-- sightport:pr-check -->'
+        id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
+          --jq ".[] | select(.body | startswith(\"$marker\")) | .id" 2>/dev/null | head -n 1 || true)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$file" > /dev/null
+        else
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$file" > /dev/null
+        fi || echo "::warning::Couldn't post the Sightport PR comment. The job needs 'permissions: pull-requests: write'. The check is in the job summary."
+        exit 0
+
     - id: lint
       shell: bash
       # Inputs go through the environment, never into the script text.
@@ -59,3 +130,11 @@ runs:
         fi
         # Annotations in the log and on the PR diff; the exit code decides the step.
         sp "${args[@]}" --format github
+
+    - if: steps.pr.outputs.code != '' && steps.pr.outputs.code != '0'
+      shell: bash
+      env:
+        CODE: ${{ steps.pr.outputs.code }}
+      run: |
+        if [ "$CODE" = 3 ]; then echo "::error::pr-check-fail-on needs a Sightport licence key (license-key input)."; else echo "::error::The Sightport PR check found changes at or above pr-check-fail-on."; fi
+        exit "$CODE"
